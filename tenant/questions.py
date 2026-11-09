@@ -94,7 +94,8 @@ def discover(h, creators, accounts):
         scanned = [s for s in scans if (s.get("metadata") or {}).get("storeId") == store["id"]]
         rows.append({"name": store["name"], "kind": KINDS.get(store["type"], store["type"]), "state": store.get("state"),
                      "secrets": len(mine), "onboarded": sum(bool(s.get("onboarded")) for s in mine),
-                     "last_scan": max((s.get("finishedAt") or "" for s in scanned), default="") or None,
+                     # A failed scan read nothing, so it does not count as a scan.
+                     "last_scan": max((s.get("finishedAt") or "" for s in scanned if s.get("status") == "SUCCESS"), default="") or None,
                      "secrets_list": sorted(({"name": s["name"], "owner": owner_of(s, creators, accounts)} for s in mine), key=lambda x: x["name"])})
     return {"stores": rows, "total": len(secrets), "onboarded": sum(bool(s.get("onboarded")) for s in secrets),
             "other_secrets": len(every) - len(secrets)}

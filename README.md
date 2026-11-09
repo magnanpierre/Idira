@@ -304,8 +304,9 @@ back in its environment.
    `make idira` for the "with" state.
 3. Run `make c5-seed` to move the agent's schedule to the next Thursday, and
    `make mcp-open` if the session includes the agent.
-4. About **10 minutes before**, save the Vault store again in the Secrets Hub
-   console, so a discovery scan runs, then run `make questions`. The status
+4. About **10 minutes before**, start a scan of the Vault store in the Secrets
+   Hub console, then run `make questions`. Saving the store without changing
+   anything does not start one. The status
    page's three questions come from that snapshot.
 5. For the agent, sign in as the physician and as the scheduler in **two
    separate browser profiles**. Private windows share a sign-in, and the
@@ -339,7 +340,7 @@ make mcp-check        # 200 if /mcp is open, 404 if closed
 
 Vault is in memory, and a boot unit restores its contents at each start. Then:
 
-1. Save the Vault store again in the Secrets Hub console, wait for the scan, and
+1. Start a scan of the Vault store in the Secrets Hub console, wait for it, and
    run `make questions`. Its data is a snapshot, so it does not refresh itself.
 2. Run `make c5-seed` if the session is after the last seeded Thursday.
 3. Sign the demo's people in to the agent page again.
@@ -441,7 +442,7 @@ demo did not create them and other users of the tenant may depend on them.
 | Secrets Hub returns 403 "member of the Secrets Hub role" | The service user is not in the Secrets Hub administrator role | Add it, then retry |
 | Privilege Cloud returns 403 "unauthorized" on a safe | The administrators role can list safes but cannot change a safe it is not a member of | Safes the demo creates include the service user automatically. For any other safe, add the user as a member first |
 | Secrets Manager returns 404 for a secret | The workload has no permission. Secrets Manager returns 404, not 403, to avoid revealing that the secret exists | Check the workload's grant |
-| Secrets Hub inventory is missing new secrets | Scheduled scans run hours apart | Save the store again in the console, which starts a scan, then run `make questions` |
+| Secrets Hub inventory is missing new secrets | Scheduled scans run hours apart | Start a scan of the store in the console, then run `make questions`. Saving without a change does not start one. A scan that ran while the hosts were off fails, and `make questions` ignores it |
 | `make` says config.env is missing | The settings file has not been created | `cp config.env.example config.env`, then fill it in |
 | Secrets Hub cannot enumerate Vault | Vault's `LIST` method is blocked by an HTTP proxy or CDN in front of it | Use the bundled reverse proxy; do not put CloudFront in front of Vault |
 | A Secrets Hub AWS store never connects | The store is using the API's default `TENANT_ROLE` | `tenant/secretshub.py` sets `GLOBAL_ROLE_EXTERNAL_ID`. In the console choose **Global role with External ID** |
