@@ -246,7 +246,7 @@ button.stop:hover { background: var(--critical-bg); }
 .auths .auth-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 15px; }
 .auths .auth-head code { font: 12px var(--mono); color: var(--ink-3); }
 .auths .auth-head span { color: var(--ink-3); font-size: 13.5px; }
-.auths .chain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+.auths .chain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: 22px; }
 .auths .chain li { position: relative; border: 1px solid var(--brand-100); border-top: 3px solid var(--ink-3); border-radius: 6px; padding: 8px 10px 22px; font-size: 13px; line-height: 1.35; background: #fff; }
 .auths .chain li.idira { border-top-color: var(--brand-500); background: #F5FAFF; }
 .auths .chain li.aws, .auths .chain li.other { border-top-color: var(--ink-2); }

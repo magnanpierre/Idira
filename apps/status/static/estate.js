@@ -191,6 +191,12 @@ const AUTHS = [
     ['Identity Broker', "Issues the agent that person's token", 'idira'],
     ['Identity Broker', 'Checks the policy for this person and this tool', 'idira'],
     ['MCP server', 'Runs only the calls the policy allows', 'demo'] ] },
+  { name: 'Then: how the 15-minute AWS credentials are made', authn: 'AWS issuer', who: 'Imaging export, patient portal, telehealth, the pipeline and the agent', chain: [
+    ['Workload', 'Already proved who it is. Reads a dynamic secret, for example research-writer', 'demo'],
+    ['Secrets Manager AWS issuer', 'Mints new credentials instead of returning a stored value', 'idira'],
+    ['AWS STS AssumeRole', 'Into a narrow role: for imaging, write to the research bucket only. Lifetime 15 minutes', 'aws'],
+    ['Temporary credentials', 'Start with ASIA. When they expire, the workload asks again', 'demo'],
+    ['The one long-lived key', "The issuer's own, kept in Secrets Manager. No workload can read it, and it can only assume these roles", 'idira'] ] },
 ];
 const KIND = { demo: 'MedCare demo', idira: 'Idira', aws: 'AWS', other: 'GitHub' };
 
@@ -198,7 +204,7 @@ function renderAuths() {
   return `<section class="panel auths"><h2>How each machine proves who it is</h2>
     <p class="sub">Four kinds of proof, and none is a stored secret. Each row reads left to right.</p>
     ${AUTHS.map((a) => `<div class="auth"><div class="auth-head"><b>${esc(a.name)}</b> <code>${esc(a.authn)}</code><span>${esc(a.who)}</span></div>
-      <ol class="chain">${a.chain.map(([t, d, k]) => `<li class="${k}"><b>${esc(t)}</b><span>${esc(d)}</span><i>${KIND[k]}</i></li>`).join('')}</ol></div>`).join('')}
+      <ol class="chain" style="--n: ${a.chain.length}">${a.chain.map(([t, d, k]) => `<li class="${k}"><b>${esc(t)}</b><span>${esc(d)}</span><i>${KIND[k]}</i></li>`).join('')}</ol></div>`).join('')}
   </section>`;
 }
 
