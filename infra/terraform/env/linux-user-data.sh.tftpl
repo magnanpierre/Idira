@@ -1,0 +1,29 @@
+#!/bin/bash
+# ---------------------------------------------------------------------------
+#  First boot only. Installs the two runtimes; everything that runs on them
+#  is deployed later through SSM, so this file stays small and rarely
+#  changes (changes to it are ignored after creation, see linux.tf).
+# ---------------------------------------------------------------------------
+set -euxo pipefail
+exec > >(tee -a /var/log/${project}-bootstrap.log) 2>&1
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y docker.io docker-compose-v2 postgresql-client jq unzip
+systemctl enable --now docker
+
+# AWS CLI v2, for pulling artifacts from the demo bucket.
+curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o /tmp/awscli.zip
+unzip -q /tmp/awscli.zip -d /tmp && /tmp/aws/install && rm -rf /tmp/aws /tmp/awscli.zip
+
+# k3s at an exact version the SWA server supports (1.33 to 1.35). The install
+# script comes from that release's tag on GitHub, and INSTALL_K3S_VERSION
+# stops it consulting update.k3s.io: nothing here can drift between builds.
+# Traefik is disabled: the console has its own ingress and Caddy fronts Vault.
+curl -fsSL "https://raw.githubusercontent.com/k3s-io/k3s/${k3s_version}/install.sh" -o /tmp/k3s-install.sh
+INSTALL_K3S_VERSION="${k3s_version}" sh /tmp/k3s-install.sh \
+  --write-kubeconfig-mode 600 \
+  --disable traefik
+
+mkdir -p /opt/${project}
+echo "ready $(date -u +%FT%TZ)" > /opt/${project}/bootstrap.done

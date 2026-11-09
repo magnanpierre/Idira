@@ -1,0 +1,32 @@
+# Credentials. Never committed.
+.env
+.env.*
+!.env.example
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Local state written by scripts
+.demo-state/
+
+# Lambda packages built by Terraform
+infra/terraform/**/.build/
+
+# Working notes for Claude Code sessions. Kept on the local machine only.
+CLAUDE.md
+docs/HANDOFF.md
+docs/PROGRESS.md
+docs/STORY.md
+docs/swadocs
+config.env
+infra/host/site.env
+docs/DESIGN.md

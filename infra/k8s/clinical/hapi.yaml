@@ -1,0 +1,102 @@
+# ---------------------------------------------------------------------------
+#  MedCare's clinical API: HAPI FHIR (R4) with its own PostgreSQL, in the
+#  "clinical" namespace. Applied by infra/host/clinical-up.sh, which first
+#  creates the hapi-db secret from a password generated on the host.
+#
+#  HAPI has no authentication of its own. Nothing outside this namespace
+#  reaches it except the FHIR gateway (added with the Monday estate), which
+#  requires a client secret: that secret is what the AI agent must never hold.
+#
+#  The Java heap is capped (-Xmx1536m) so HAPI, the largest thing on the host,
+#  fits beside k3s, SWA and the data centre in 8 GB (design spike S7).
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: clinical
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: hapi-db, namespace: clinical}
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-path
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hapi-db, namespace: clinical}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: hapi-db}}
+  template:
+    metadata: {labels: {app: hapi-db}}
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16.14
+        env:
+        - {name: POSTGRES_DB, value: hapi}
+        - {name: POSTGRES_USER, value: hapi}
+        - name: POSTGRES_PASSWORD
+          valueFrom: {secretKeyRef: {name: hapi-db, key: password}}
+        - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+        ports: [{containerPort: 5432}]
+        readinessProbe:
+          exec: {command: ["pg_isready", "-U", "hapi", "-d", "hapi"]}
+          periodSeconds: 5
+        resources:
+          requests: {memory: 128Mi}
+          limits: {memory: 512Mi}
+        volumeMounts: [{name: data, mountPath: /var/lib/postgresql/data}]
+      volumes:
+      - name: data
+        persistentVolumeClaim: {claimName: hapi-db}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: hapi-db, namespace: clinical}
+spec:
+  selector: {app: hapi-db}
+  ports: [{port: 5432}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: hapi, namespace: clinical}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: hapi}}
+  template:
+    metadata: {labels: {app: hapi}}
+    spec:
+      containers:
+      - name: hapi
+        image: hapiproject/hapi:v8.12.0-2
+        env:
+        - {name: SPRING_DATASOURCE_URL, value: "jdbc:postgresql://hapi-db:5432/hapi"}
+        - {name: SPRING_DATASOURCE_USERNAME, value: hapi}
+        - name: SPRING_DATASOURCE_PASSWORD
+          valueFrom: {secretKeyRef: {name: hapi-db, key: password}}
+        - {name: SPRING_DATASOURCE_DRIVERCLASSNAME, value: org.postgresql.Driver}
+        - {name: SPRING_JPA_PROPERTIES_HIBERNATE_DIALECT, value: ca.uhn.fhir.jpa.model.dialect.HapiFhirPostgresDialect}
+        - {name: HAPI_FHIR_FHIR_VERSION, value: R4}
+        - {name: JAVA_TOOL_OPTIONS, value: "-Xms256m -Xmx1536m"}
+        ports: [{containerPort: 8080}]
+        startupProbe:
+          httpGet: {path: /fhir/metadata, port: 8080}
+          periodSeconds: 10
+          failureThreshold: 60
+        readinessProbe:
+          httpGet: {path: /fhir/metadata, port: 8080}
+          periodSeconds: 15
+        resources:
+          requests: {memory: 768Mi}
+          limits: {memory: 2Gi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: hapi, namespace: clinical}
+spec:
+  selector: {app: hapi}
+  ports: [{port: 8080}]

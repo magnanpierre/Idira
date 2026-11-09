@@ -1,0 +1,27 @@
+<!doctype html>
+<!--
+  The rotation scene: an application reading a table, while Privilege Cloud rotates its password
+  and Secrets Hub syncs it into AWS. Read only: the rotation starts in Privilege Cloud, or by
+  make rotation-go, because a button here would mean an admin credential on the host.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedCare rotation</title>
+<link rel="stylesheet" href="../app.css">
+<link rel="stylesheet" href="rotation.css">
+</head>
+<body>
+<header class="top">
+  <img src="../idira-logo.svg" alt="Idira">
+  <span class="scenario"><b>MedCare Health System</b> · synthetic data</span>
+  <span class="spacer"></span>
+  <a class="toplink" href="../">Status page</a>
+  <a class="toplink" href="../home/">All demos</a>
+  <span class="ref-tag">Telehealth is a MedCare demo workload, not an Idira product</span>
+</header>
+<main id="main"><p class="spinner">loading…</p></main>
+<script src="rotation.js"></script>
+</body>
+</html>

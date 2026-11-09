@@ -1,0 +1,53 @@
+# ---------------------------------------------------------------------------
+#  Telehealth, Friday. Applied by infra/host/cloud-workloads-up.sh with
+#  TELEHEALTH_CREDENTIAL_SOURCE=idira, which also DELETES its Monday Secret
+#  (telehealth-aws).
+#
+#  It keeps reading AWS Secrets Manager: a working cloud app is not rewritten.
+#  What changes is how it reaches that store. It holds no AWS key: it asks the
+#  SWA agent for a JWT-SVID, exchanges it with Secrets Manager
+#  (authn-jwt/swa-medcare-health) and mints 15-minute AWS credentials that can
+#  read only its own accounts, the ones Secrets Hub syncs from its PAM safe.
+#  It also serves mTLS to one caller, as telehealth-mtls.yaml does.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: telehealth, namespace: telehealth}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: telehealth}}
+  template:
+    metadata: {labels: {app: telehealth}}
+    spec:
+      serviceAccountName: telehealth
+      containers:
+      - name: telehealth
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "telehealth.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: idira}
+        # Often enough for a rotation's gap to show as a run of failed visits.
+        - {name: TELEHEALTH_INTERVAL, value: "5"}
+        - {name: IDIRA_AUTHN, value: jwt}
+        - {name: IDIRA_AUTHENTICATOR, value: swa-medcare-health}
+        - name: IDIRA_SECRETS_MANAGER_URL
+          valueFrom: {configMapKeyRef: {name: demo, key: secretsmanager-url}}
+        - {name: TELE_IDIRA_VARIABLE, value: data/dynamic/medcare-week/telehealth-reader}
+        - name: TELE_AWS_SECRET
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret}}
+        - name: TELE_AWS_SECRET_PAIR
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret-pair, optional: true}}
+        - {name: MTLS_ALLOW, value: "spiffe://medcare.health/cloud/ns/portal/sa/patient-portal"}
+        - {name: MTLS_PORT, value: "8443"}
+        - {name: SWA_AGENT_BIN, value: /opt/swa/swa-agent}
+        - {name: SWA_AGENT_SOCKET, value: /tmp/swa-agent/public/api.sock}
+        ports: [{containerPort: 9100, name: status}, {containerPort: 8443, name: mtls}]
+        # 256Mi, not 128Mi: the swa-agent child process counts against the limit.
+        resources: {limits: {memory: 256Mi}}
+        volumeMounts:
+        - {name: agent-socket, mountPath: /tmp/swa-agent, readOnly: true}
+        - {name: swa-bin, mountPath: /opt/swa, readOnly: true}
+      volumes:
+      - {name: agent-socket, hostPath: {path: /tmp/swa-agent, type: Directory}}
+      - {name: swa-bin, hostPath: {path: /opt/medcare-week/swa/bin, type: Directory}}

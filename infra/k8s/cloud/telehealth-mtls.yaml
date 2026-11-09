@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+#  Telehealth with SWA's X.509-SVID: the same Monday workload (its database
+#  credential still comes from AWS Secrets Manager), plus an mTLS endpoint on
+#  8443 that answers ONE caller, the portal's SPIFFE ID. Applied with
+#  portal-friday.yaml by cloud-workloads-up.sh; workloads.yaml puts it back.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: telehealth, namespace: telehealth}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: telehealth}}
+  template:
+    metadata: {labels: {app: telehealth}}
+    spec:
+      serviceAccountName: telehealth
+      containers:
+      - name: telehealth
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "telehealth.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: static}
+        - name: TELE_AWS_SECRET
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret}}
+        # Wednesday: the other half of its dual pair (empty on Monday).
+        - name: TELE_AWS_SECRET_PAIR
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret-pair, optional: true}}
+        - name: TELE_AWS_ACCESS_KEY_ID
+          valueFrom: {secretKeyRef: {name: telehealth-aws, key: aws_access_key_id}}
+        - name: TELE_AWS_SECRET_ACCESS_KEY
+          valueFrom: {secretKeyRef: {name: telehealth-aws, key: aws_secret_access_key}}
+        - {name: MTLS_ALLOW, value: "spiffe://medcare.health/cloud/ns/portal/sa/patient-portal"}
+        - {name: MTLS_PORT, value: "8443"}
+        - {name: SWA_AGENT_BIN, value: /opt/swa/swa-agent}
+        - {name: SWA_AGENT_SOCKET, value: /tmp/swa-agent/public/api.sock}
+        ports: [{containerPort: 9100, name: status}, {containerPort: 8443, name: mtls}]
+        # 256Mi, not 128Mi: the swa-agent child process counts against the
+        # limit, and 128Mi was OOMKilled after 16 minutes (2026-11-03).
+        resources: {limits: {memory: 256Mi}}
+        volumeMounts:
+        - {name: agent-socket, mountPath: /tmp/swa-agent, readOnly: true}
+        - {name: swa-bin, mountPath: /opt/swa, readOnly: true}
+      volumes:
+      - {name: agent-socket, hostPath: {path: /tmp/swa-agent, type: Directory}}
+      - {name: swa-bin, hostPath: {path: /opt/medcare-week/swa/bin, type: Directory}}

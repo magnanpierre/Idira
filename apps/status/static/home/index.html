@@ -1,0 +1,79 @@
+<!doctype html>
+<!--
+  The landing page: the way into both demos. Static, so it works with the hosts off.
+  The decisions in the agent panel and the timings in the secrets panel are recorded from real
+  runs and are labelled as recorded. Keep them true.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedCare demos</title>
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<header class="top"><div class="top-in">
+  <span class="logo"><img src="../idira-logo.svg" alt="Idira"></span>
+  <span class="who"><b>MedCare Health System</b> · a fictional hospital, synthetic data</span>
+</div></header>
+<div class="band"><div class="shell">
+  <section class="hero">
+    <h1>A hospital runs on things that aren't people.</h1>
+    <p>Scripts, pipelines and now an AI agent reach patient data all day, each holding a credential. Three live demos show what happens with those credentials today, and what changes on Idira.</p>
+  </section>
+</div></div>
+<div class="shell">
+  <div class="demos">
+    <a class="demo" href="../today">
+      <span class="kind">Demo 1 · Machine identities</span>
+      <h2>Nine workloads. No inventory.</h2>
+      <p>A leaked key, a shared password and a rotation that breaks production, then the same estate with nothing stored.</p>
+      <div class="stats-label">Before Idira</div>
+      <div class="stats">
+        <div><b>9</b><span>start from a stored secret</span></div>
+        <div><b>4</b><span>secret stores, and no one sees them all</span></div>
+        <div><b>5</b><span>long-lived AWS keys in use</span></div>
+      </div>
+      <ol class="acts"><li>Discover</li><li>Control</li><li>Govern</li></ol>
+      <span class="go">Open the machine identity demo <i>→</i></span>
+    </a>
+
+    <a class="demo" href="../agent?v=2">
+      <span class="kind">Demo 2 · AI agents</span>
+      <h2>Who is really asking?</h2>
+      <p>A scheduler asks the clinical assistant about a colleague's care. HIPAA expects access limited to what the job needs. Same question, two answers, and an agent that acts alone.</p>
+      <div class="record">
+        <div class="record-q">“What medications is this patient on?” <span>asked by the scheduling desk</span></div>
+        <table>
+          <tr><th>With a shared key</th><td class="allow">ALLOW</td><td>get_medications</td><td class="nobody">on behalf of nobody</td></tr>
+          <tr><th>Through Idira</th><td class="deny">DENY</td><td>get_medications</td><td>on behalf of a.novak</td></tr>
+        </table>
+        <div class="record-note">Recorded from real runs. Ask it live inside.</div>
+      </div>
+      <span class="go">Open the AI agent demo <i>→</i></span>
+    </a>
+
+    <a class="demo wide" href="../rotation/">
+      <div>
+        <span class="kind">Demo 3 · Secrets</span>
+        <h2>Rotate a password, under load.</h2>
+        <p>An application reads a table while Privilege Cloud changes its password and Secrets Hub syncs the new one into AWS. Watch it fail, then recover by itself. With a pair of accounts, nothing fails at all.</p>
+        <span class="go">Open the rotation demo <i>→</i></span>
+      </div>
+      <div>
+        <div class="stats-label">Recorded from real runs. Watch it live inside</div>
+        <div class="stats">
+          <div><b>&lt;1 min</b><span>from the password changing to the new value in AWS</span></div>
+          <div><b>5–9</b><span>failed visits while AWS held the old value</span></div>
+          <div><b class="good">0</b><span>restarts: the application recovered by itself</span></div>
+        </div>
+      </div>
+    </a>
+  </div>
+</div>
+<footer class="foot">
+  <span><b>Demo pages, not an Idira product.</b> Every Idira decision comes from a real tenant.</span>
+  <span>Demo not answering? Start the hosts on the <a href="/">control page</a></span>
+</footer>
+</body>
+</html>

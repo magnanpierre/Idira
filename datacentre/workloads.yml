@@ -1,0 +1,106 @@
+# ---------------------------------------------------------------------------
+#  The data centre's workloads, on the same network as the EHR database and
+#  Vault. Brought up by infra/host/workloads-up.sh.
+#
+#  Monday, on purpose: every credential below is a file a person put on the
+#  host, under /opt/medcare-week/monday/. The HL7 bridge and the pharmacy
+#  sync use the SAME database account (svc_hl7) from TWO copies of its
+#  config file; the claims job has the clearinghouse key pasted into its own
+#  script file; the imaging export uses an AWS credentials file whose key is
+#  also on Priya's laptop.
+#
+#  Friday, one workload at a time: <NAME>_CREDENTIAL_SOURCE=idira (passed to
+#  workloads-up.sh) switches it to fetch its credential from Idira Secrets
+#  Manager as its own IAM role (authn-iam). Its Idira settings are in
+#  idira/<name>.idira.env, selected only then. Unset, everything is Monday and
+#  the container has no Idira setting: scripts/prove-boundary.py checks this.
+#
+#  Status endpoints are published on the host's loopback only, for the status
+#  page.
+# ---------------------------------------------------------------------------
+name: datacentre-workloads
+
+networks:
+  datacentre:
+    external: true
+
+x-workload: &workload
+  image: medcare-workload:dev
+  restart: unless-stopped
+  networks: [datacentre]
+  mem_limit: 128m
+  environment: &env
+    CREDENTIAL_SOURCE: static
+
+services:
+  hl7-bridge:
+    <<: *workload
+    container_name: hl7-bridge
+    command: ["python", "hl7_bridge.py"]
+    env_file:
+      - path: idira/hl7.${HL7_CREDENTIAL_SOURCE:-static}.env
+        required: false
+    environment:
+      <<: *env
+      EHR_CONFIG: /etc/medcare/hl7/config.ini
+      CREDENTIAL_SOURCE: ${HL7_CREDENTIAL_SOURCE:-static}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    volumes: ["/opt/medcare-week/monday/hl7:/etc/medcare/hl7:ro"]
+    ports: ["127.0.0.1:9101:9100"]
+
+  pharmacy-sync:
+    <<: *workload
+    container_name: pharmacy-sync
+    command: ["python", "pharmacy_sync.py"]
+    env_file:
+      - path: idira/pharmacy.${PHARMACY_CREDENTIAL_SOURCE:-static}.env
+        required: false
+    environment:
+      <<: *env
+      EHR_CONFIG: /etc/medcare/pharmacy/config.ini
+      CREDENTIAL_SOURCE: ${PHARMACY_CREDENTIAL_SOURCE:-static}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    volumes: ["/opt/medcare-week/monday/pharmacy:/etc/medcare/pharmacy:ro"]
+    ports: ["127.0.0.1:9102:9100"]
+
+  clearinghouse:
+    <<: *workload
+    container_name: clearinghouse
+    command: ["python", "clearinghouse.py"]
+    environment:
+      CLEARINGHOUSE_KEY_FILE: /etc/clearinghouse/api-key
+    volumes: ["/opt/medcare-week/clearinghouse:/etc/clearinghouse:ro"]
+    ports: ["127.0.0.1:9180:8080"]
+
+  claims-job:
+    <<: *workload
+    container_name: claims-job
+    command: ["python", "claims_job.py"]
+    env_file:
+      - path: idira/claims.${CLAIMS_CREDENTIAL_SOURCE:-static}.env
+        required: false
+    environment:
+      <<: *env
+      CREDENTIAL_SOURCE: ${CLAIMS_CREDENTIAL_SOURCE:-static}
+      CLAIMS_KEY_FILE: /etc/medcare/claims/submit-claims.env
+      CLEARINGHOUSE_URL: http://clearinghouse:8080
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    volumes: ["/opt/medcare-week/monday/claims:/etc/medcare/claims:ro"]
+    ports: ["127.0.0.1:9103:9100"]
+    depends_on: [clearinghouse]
+
+  imaging-export:
+    <<: *workload
+    container_name: imaging-export
+    command: ["python", "imaging_export.py"]
+    env_file:
+      - path: idira/imaging.${IMAGING_CREDENTIAL_SOURCE:-static}.env
+        required: false
+    environment:
+      <<: *env
+      CREDENTIAL_SOURCE: ${IMAGING_CREDENTIAL_SOURCE:-static}
+      IMAGING_AWS_CREDENTIALS_FILE: /etc/medcare/imaging/credentials
+      RESEARCH_BUCKET: ${RESEARCH_BUCKET:?}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    volumes: ["/opt/medcare-week/monday/imaging:/etc/medcare/imaging:ro"]
+    ports: ["127.0.0.1:9104:9100"]

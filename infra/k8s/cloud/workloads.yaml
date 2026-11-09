@@ -1,0 +1,123 @@
+# ---------------------------------------------------------------------------
+#  MedCare's cloud workloads on k3s, Monday state. Applied by
+#  infra/host/cloud-workloads-up.sh, which first creates the Secrets below
+#  from the host's generated passwords and Monday's AWS keys.
+#
+#  patient-portal  DB password in a Kubernetes Secret (an INI file), plus a
+#                  static AWS key, for the documents bucket
+#  telehealth      a static AWS key, to read its database credential from AWS
+#                  Secrets Manager
+#
+#  Every workload namespace blocks the EC2 metadata service. Pods are one hop
+#  from the instance, and without this any pod could take the HOST's role --
+#  which can read every Monday key. Pods use only the credentials their
+#  scenario gives them.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata: {name: portal}
+---
+apiVersion: v1
+kind: Namespace
+metadata: {name: telehealth}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: no-instance-metadata, namespace: portal}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: no-instance-metadata, namespace: telehealth}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: patient-portal, namespace: portal}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: patient-portal}}
+  template:
+    metadata: {labels: {app: patient-portal}}
+    spec:
+      serviceAccountName: patient-portal
+      containers:
+      - name: portal
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "portal.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: static}
+        - {name: EHR_CONFIG, value: /etc/medcare/portal/config.ini}
+        - name: PORTAL_BUCKET
+          valueFrom: {configMapKeyRef: {name: demo, key: portal-bucket}}
+        - name: PORTAL_AWS_ACCESS_KEY_ID
+          valueFrom: {secretKeyRef: {name: portal-aws, key: aws_access_key_id}}
+        - name: PORTAL_AWS_SECRET_ACCESS_KEY
+          valueFrom: {secretKeyRef: {name: portal-aws, key: aws_secret_access_key}}
+        ports: [{containerPort: 9100, name: status}]
+        resources: {limits: {memory: 128Mi}}
+        volumeMounts: [{name: db, mountPath: /etc/medcare/portal, readOnly: true}]
+      volumes:
+      - name: db
+        secret: {secretName: portal-db}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: patient-portal, namespace: portal}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: patient-portal, namespace: portal}
+spec:
+  selector: {app: patient-portal}
+  ports: [{name: status, port: 9100}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: telehealth, namespace: telehealth}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: telehealth}}
+  template:
+    metadata: {labels: {app: telehealth}}
+    spec:
+      serviceAccountName: telehealth
+      containers:
+      - name: telehealth
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "telehealth.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: static}
+        - name: TELE_AWS_SECRET
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret}}
+        # Wednesday: the other half of its dual pair (empty on Monday).
+        - name: TELE_AWS_SECRET_PAIR
+          valueFrom: {configMapKeyRef: {name: demo, key: telehealth-secret-pair, optional: true}}
+        - name: TELE_AWS_ACCESS_KEY_ID
+          valueFrom: {secretKeyRef: {name: telehealth-aws, key: aws_access_key_id}}
+        - name: TELE_AWS_SECRET_ACCESS_KEY
+          valueFrom: {secretKeyRef: {name: telehealth-aws, key: aws_secret_access_key}}
+        ports: [{containerPort: 9100, name: status}]
+        resources: {limits: {memory: 128Mi}}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: telehealth, namespace: telehealth}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: telehealth, namespace: telehealth}
+spec:
+  selector: {app: telehealth}
+  # mtls answers only when telehealth-mtls.yaml is applied (Thursday/Friday)
+  ports: [{name: status, port: 9100}, {name: mtls, port: 8443}]

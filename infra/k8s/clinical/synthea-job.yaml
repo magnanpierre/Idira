@@ -1,0 +1,67 @@
+# ---------------------------------------------------------------------------
+#  Load synthetic patients into HAPI FHIR, once. Applied by
+#  infra/host/clinical-up.sh only when HAPI holds no patients.
+#
+#  1. fetch     download Synthea v4.0.0 and check it against the SHA-256
+#               digest GitHub publishes for that release asset
+#  2. generate  run it with a fixed seed: every rebuild produces the same
+#               50 synthetic patients, so nothing needs to be kept
+#  3. load      post the hospital and practitioner bundles first (patients
+#               refer to them), then one transaction bundle per patient
+#
+#  Synthea's people are synthetic. No real person, no real record.
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: Job
+metadata: {name: synthea-load, namespace: clinical}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      volumes:
+      - {name: work, emptyDir: {}}
+      initContainers:
+      - name: fetch
+        image: curlimages/curl:8.11.1
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          set -e
+          curl -fsSL -o /work/synthea.jar \
+            https://github.com/synthetichealth/synthea/releases/download/v4.0.0/synthea-with-dependencies.jar
+          echo "ed43c20ad40ba5c3bc724503a5af032715fe3c491620b766148e7c2361e6ecc1  /work/synthea.jar" | sha256sum -c -
+        volumeMounts: [{name: work, mountPath: /work}]
+      - name: generate
+        image: eclipse-temurin:17.0.20_8-jre-noble
+        workingDir: /work
+        command: ["java", "-Xmx1g", "-jar", "/work/synthea.jar",
+                  "-p", "50", "-s", "20261103", "-cs", "20261103",
+                  "--exporter.baseDirectory=/work/out",
+                  "--exporter.fhir.transaction_bundle=true",
+                  "--exporter.hospital.fhir.export=true",
+                  "--exporter.practitioner.fhir.export=true"]
+        resources: {limits: {memory: 1536Mi}}
+        volumeMounts: [{name: work, mountPath: /work}]
+      containers:
+      - name: load
+        image: curlimages/curl:8.11.1
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          FHIR=http://hapi.clinical.svc.cluster.local:8080/fhir
+          ok=0; failed=0
+          post() {
+            code=$(curl -s -o /tmp/r -w '%{http_code}' -X POST "$FHIR" \
+                   -H 'Content-Type: application/fhir+json' --data-binary "@$1")
+            if [ "$code" = 200 ]; then ok=$((ok+1)); else failed=$((failed+1)); echo "HTTP $code $(basename "$1"): $(head -c 200 /tmp/r)"; fi
+          }
+          for f in /work/out/fhir/hospitalInformation*.json /work/out/fhir/practitionerInformation*.json; do post "$f"; done
+          for f in /work/out/fhir/*.json; do
+            case "$f" in *hospitalInformation*|*practitionerInformation*) continue ;; esac
+            post "$f"
+          done
+          echo "bundles loaded: $ok, failed: $failed"
+          [ "$failed" = 0 ]
+        volumeMounts: [{name: work, mountPath: /work}]

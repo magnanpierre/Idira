@@ -1,0 +1,35 @@
+# ---------------------------------------------------------------------------
+#  Gitea: Tuesday's "public repository". Brought up by infra/host/scenario2.sh.
+#
+#  The leak stays inside the demo: published on the host's loopback only, so
+#  nothing outside the host can reach it. "Public" means a public repository
+#  on it: anyone who can reach the server can read it without signing in,
+#  which is how the attacker (via the host) reads the claims script.
+# ---------------------------------------------------------------------------
+name: gitea
+
+networks:
+  datacentre:
+    external: true
+
+volumes:
+  gitea-data:
+  gitea-config:
+
+services:
+  gitea:
+    image: gitea/gitea:28.2.0-rootless
+    container_name: gitea
+    restart: unless-stopped
+    networks: [datacentre]
+    ports: ["127.0.0.1:3000:3000"]
+    mem_limit: 256m
+    environment:
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__server__ROOT_URL: http://gitea.medcare.internal:3000/
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__repository__DEFAULT_PRIVATE: public
+    volumes:
+      - gitea-data:/var/lib/gitea
+      - gitea-config:/etc/gitea

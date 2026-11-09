@@ -1,0 +1,111 @@
+# ---------------------------------------------------------------------------
+#  The prior-auth AI agent and its MCP server, Monday state. Applied by
+#  infra/host/agents-up.sh, which first creates the Secrets.
+#
+#  mcp-server  holds the FHIR gateway's client secret (Secret mcp-fhir):
+#              one broad key to the whole clinical API. On 8080 it needs one static
+#              API key, and holds only its hash. The node port is its open port,
+#              8081, for Caddy's /mcp route, added only with the Identity Broker.
+#  agent       Bedrock (Claude) with a static key (Secret agent-aws); calls
+#              the MCP server directly, so whoever asks gets every tool.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: Namespace
+metadata: {name: agents}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: no-instance-metadata, namespace: agents}
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: mcp-server, namespace: agents}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mcp-server, namespace: agents}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mcp-server}}
+  template:
+    metadata: {labels: {app: mcp-server}}
+    spec:
+      serviceAccountName: mcp-server
+      containers:
+      - name: mcp
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "mcp_server.py"]
+        env:
+        - name: MCP_KEY_SHA256
+          valueFrom: {configMapKeyRef: {name: agent, key: mcp-key-sha256}}
+        - {name: CREDENTIAL_SOURCE, value: static}
+        - {name: FHIR_KEY_FILE, value: /etc/medcare/fhir/client-secret}
+        ports: [{containerPort: 8080}, {containerPort: 8081}]
+        readinessProbe:
+          httpGet: {path: /mcp, port: 8080}
+          periodSeconds: 10
+        resources: {limits: {memory: 128Mi}}
+        volumeMounts: [{name: fhir, mountPath: /etc/medcare/fhir, readOnly: true}]
+      volumes:
+      - name: fhir
+        secret: {secretName: mcp-fhir}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mcp-server, namespace: agents}
+spec:
+  selector: {app: mcp-server}
+  ports: [{port: 8080}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: mcp-server-node, namespace: agents}
+spec:
+  type: NodePort
+  selector: {app: mcp-server}
+  ports: [{port: 8081, targetPort: 8081, nodePort: 30081}]
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: prior-auth-agent, namespace: agents}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prior-auth-agent, namespace: agents}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prior-auth-agent}}
+  template:
+    metadata: {labels: {app: prior-auth-agent}}
+    spec:
+      serviceAccountName: prior-auth-agent
+      containers:
+      - name: agent
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "agent.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: static}
+        - {name: MCP_URL, value: "http://mcp-server.agents.svc.cluster.local:8080/mcp"}
+        - name: MODEL_ID
+          valueFrom: {configMapKeyRef: {name: agent, key: model-id}}
+        - {name: AWS_REGION, value: us-east-1}
+        - name: AGENT_AWS_ACCESS_KEY_ID
+          valueFrom: {secretKeyRef: {name: agent-aws, key: aws_access_key_id}}
+        - name: AGENT_AWS_SECRET_ACCESS_KEY
+          valueFrom: {secretKeyRef: {name: agent-aws, key: aws_secret_access_key}}
+        ports: [{containerPort: 8080}]
+        resources: {limits: {memory: 192Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: prior-auth-agent, namespace: agents}
+spec:
+  selector: {app: prior-auth-agent}
+  ports: [{port: 8080}]

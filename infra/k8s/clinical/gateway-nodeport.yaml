@@ -1,0 +1,10 @@
+# The FHIR gateway on a fixed node port, so Caddy (on the host, outside k3s)
+# can reach it. The security group does not open this port: only Caddy, on
+# the same machine, uses it.
+apiVersion: v1
+kind: Service
+metadata: {name: fhir-gateway-node, namespace: clinical}
+spec:
+  type: NodePort
+  selector: {app: fhir-gateway}
+  ports: [{port: 8080, targetPort: 8080, nodePort: 30080}]

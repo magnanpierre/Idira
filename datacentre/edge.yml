@@ -1,0 +1,32 @@
+# ---------------------------------------------------------------------------
+#  Caddy: the host's only public TLS entry point (ports 80 and 443).
+#  Brought up by infra/host/edge-up.sh, which writes the Caddyfile.
+#
+#  Certificates are kept in a named volume, so a restart never asks Let's
+#  Encrypt again: its limits allow only a few certificates per name per week.
+# ---------------------------------------------------------------------------
+name: edge
+
+networks:
+  datacentre:
+    external: true
+
+volumes:
+  caddy-data:
+  caddy-config:
+
+services:
+  caddy:
+    image: caddy:2.11.1-alpine
+    container_name: caddy
+    restart: unless-stopped
+    networks: [datacentre]
+    ports: ["80:80", "443:443"]
+    volumes:
+      # The directory, never the single file: edge-up.sh replaces the file
+      # with a rename, and a single-file mount stays pinned to the OLD file,
+      # so Caddy would keep reloading its first, empty configuration.
+      - /opt/medcare-week/edge:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 128m

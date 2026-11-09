@@ -1,0 +1,40 @@
+# ---------------------------------------------------------------------------
+#  What wakes MedCare's reminders agent: every 45 minutes, while the host is up.
+#  It has no identity, tools or credentials. A template: infra/host/reminders-up.sh
+#  fills in the name and schedule, four times, because a 45-minute cycle repeats
+#  every 3 hours and one cron line cannot say that (*/45 means :00 and :45).
+# ---------------------------------------------------------------------------
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: NAME_HERE, namespace: agents, labels: {app: reminders-schedule}}
+spec:
+  schedule: "SCHEDULE_HERE"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  # A missed run is not caught up later.
+  startingDeadlineSeconds: 600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: Never
+          containers:
+          - name: wake
+            image: docker.io/library/medcare-workload:dev
+            imagePullPolicy: Never
+            command:
+            - python
+            - -c
+            - |
+              import json, socket, urllib.request
+              # A job started from this template by hand has its own name, and says so.
+              started_by = "schedule" if socket.gethostname().startswith("reminders-every45-") else "by hand"
+              req = urllib.request.Request("http://reminders-agent.agents.svc.cluster.local:8080/run", json.dumps({"started_by": started_by}).encode(), method="POST")
+              with urllib.request.urlopen(req, timeout=290) as r:
+                  out = json.loads(r.read())
+              print(json.dumps({"answer": out.get("answer"), "tool_calls": [f"{c['tool']}: {c['outcome']}" for c in out.get("tool_calls", [])]}, indent=1))
+            resources: {limits: {memory: 64Mi}}

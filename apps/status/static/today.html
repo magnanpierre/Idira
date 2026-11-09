@@ -1,0 +1,56 @@
+<!doctype html>
+<!--
+  MedCare today: a MOCK, by decision. A static picture of the estate before any
+  workload moves to Idira, for the cold open. It works with the hosts off.
+
+  It reads nothing and shows no Idira decision, because nothing here is on Idira.
+  It has no counters or health, because a picture cannot know them. Its one drawing
+  is estate.js with no rows, which means every workload on today. The Stop button
+  (stop.js) acts on the hosts, and shows nothing about them.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedCare today</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <img src="idira-logo.svg" alt="Idira">
+  <span class="scenario"><b>MedCare Health System</b> · synthetic data</span>
+  <span class="spacer"></span>
+  <a class="toplink" href="home/">All demos</a>
+  <span class="ref-tag">Illustration, not live data · not an Idira product</span>
+  <button class="stop" id="stop">Stop the demo</button>
+  <form action="./" method="get"><input type="hidden" name="signin" value="1"><button type="submit">Sign in with Idira</button></form>
+</header>
+<main>
+  <h1>MedCare today</h1>
+  <p class="lede">Four stores, three teams, no inventory, and nothing on Idira. Every workload starts life by being handed a secret.</p>
+
+  <section class="questions">
+    <div class="question"><div class="q-act">Discover</div><p>What machine credentials do we have, where, and who owns them?</p><span class="badge bad">cannot answer</span></div>
+    <div class="question"><div class="q-act">Control</div><p>If one is stolen tomorrow, how far does it get, and can we stop needing them?</p><span class="badge bad">cannot answer</span></div>
+    <div class="question"><div class="q-act">Govern</div><p>Does it stay that way: who is accountable, who may do what, and can we prove it?</p><span class="badge bad">cannot answer</span></div>
+  </section>
+
+  <div id="estate"></div>
+
+  <section class="panel"><h2>Where the secrets are kept</h2>
+    <p class="sub">Four stores, plus the copies in files. Each team can see its own part, and nobody can see all of it.</p>
+    <div class="scroll"><table>
+      <tr><th>Store</th><th>Team</th><th>Holds</th></tr>
+      <tr><td><b>HashiCorp Vault</b></td><td>Infrastructure</td><td class="small">One copy of the clearinghouse key, and five older integrations nobody has inventoried</td></tr>
+      <tr><td><b>AWS Secrets Manager</b></td><td>Cloud</td><td class="small">Telehealth's database password</td></tr>
+      <tr><td><b>Kubernetes Secrets</b></td><td>Cloud, Engineering</td><td class="small">The portal's, telehealth's and the agent's credentials</td></tr>
+      <tr><td><b>GitHub repository secrets</b></td><td>Engineering</td><td class="small">The CI pipeline's AWS key</td></tr>
+      <tr><td><b>Files and environment variables</b> <span class="dim small">(not a store)</span></td><td>Everyone</td><td class="small">Two copies of <code>svc_hl7</code>, the pasted clearinghouse key, the imaging key, the reminders secret</td></tr>
+    </table></div>
+  </section>
+</main>
+<script src="estate.js"></script>
+<script src="stop.js"></script>
+<script>renderEstate(document.getElementById('estate'), null);</script>
+</body>
+</html>

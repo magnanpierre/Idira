@@ -1,0 +1,96 @@
+# ---------------------------------------------------------------------------
+#  The FHIR gateway: the only way into MedCare's clinical API.
+#
+#  HAPI FHIR has no authentication of its own, so this stock nginx requires
+#  "Authorization: Bearer <client secret>" and forwards only those requests.
+#  The client secret (Secret fhir-gateway, generated on the host) is exactly
+#  what the AI agent must never hold:
+#    Monday  the agent is handed the secret: one broad key for the whole API
+#    Friday  the MCP server fetches it from Secrets Manager with its own SWA
+#            identity, and the agent acts only through the Identity Broker
+#
+#  Network policies make the gateway unavoidable: only the gateway may reach
+#  HAPI, and only HAPI may reach its database.
+# ---------------------------------------------------------------------------
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: fhir-gateway, namespace: clinical}
+data:
+  # nginx's image renders /etc/nginx/templates/*.template with the container's
+  # environment at start, so the secret never sits in this ConfigMap.
+  default.conf.template: |
+    server {
+      listen 8080;
+      location = /healthz { return 200 "ok\n"; }
+      location /fhir/ {
+        if ($http_authorization != "Bearer ${FHIR_CLIENT_SECRET}") {
+          add_header WWW-Authenticate 'Bearer realm="medcare-fhir"' always;
+          return 401 '{"error": "a valid client secret is required"}\n';
+        }
+        proxy_set_header Authorization "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_pass http://hapi.clinical.svc.cluster.local:8080;
+      }
+      location / { return 404; }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fhir-gateway, namespace: clinical}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: fhir-gateway}}
+  template:
+    metadata: {labels: {app: fhir-gateway}}
+    spec:
+      containers:
+      - name: nginx
+        image: nginx:1.30.5-alpine
+        env:
+        - name: FHIR_CLIENT_SECRET
+          valueFrom: {secretKeyRef: {name: fhir-gateway, key: client-secret}}
+        # Only this variable is substituted, so nginx's own $variables survive.
+        - {name: NGINX_ENVSUBST_FILTER, value: "^FHIR_CLIENT_SECRET$"}
+        ports: [{containerPort: 8080}]
+        readinessProbe:
+          httpGet: {path: /healthz, port: 8080}
+          periodSeconds: 10
+        resources:
+          requests: {memory: 16Mi}
+          limits: {memory: 64Mi}
+        volumeMounts: [{name: templates, mountPath: /etc/nginx/templates}]
+      volumes:
+      - name: templates
+        configMap: {name: fhir-gateway}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: fhir-gateway, namespace: clinical}
+spec:
+  selector: {app: fhir-gateway}
+  ports: [{port: 8080}]
+---
+# Only the gateway (and the one-off Synthea loader) may reach HAPI.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hapi-only-from-gateway, namespace: clinical}
+spec:
+  podSelector: {matchLabels: {app: hapi}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {matchLabels: {app: fhir-gateway}}
+    - podSelector: {matchLabels: {job-name: synthea-load}}
+    ports: [{port: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: hapi-db-only-from-hapi, namespace: clinical}
+spec:
+  podSelector: {matchLabels: {app: hapi-db}}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {matchLabels: {app: hapi}}
+    ports: [{port: 5432}]

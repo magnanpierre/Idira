@@ -1,0 +1,58 @@
+# ---------------------------------------------------------------------------
+#  The patient portal, Friday. Applied by infra/host/cloud-workloads-up.sh
+#  with PORTAL_CREDENTIAL_SOURCE=idira, which also DELETES Monday's
+#  Kubernetes Secrets (portal-db, portal-aws): nothing secret is left in the
+#  namespace.
+#
+#  The pod holds no credential of any kind. It asks the SWA agent on its node
+#  for a JWT-SVID (its SPIFFE ID comes from its namespace and service
+#  account), exchanges it with Secrets Manager (authn-jwt/swa-medcare-health),
+#  reads its database credential and mints 15-minute AWS credentials for the
+#  documents bucket. It also calls telehealth over X.509-SVID mTLS
+#  (telehealth-mtls.yaml, applied with this file).
+#
+#  The agent's Workload API socket and the standalone swa-agent binary are
+#  mounted from the node, read-only. (The agent image is distroless; the
+#  binary is the release's static build.)
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: patient-portal, namespace: portal}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: patient-portal}}
+  template:
+    metadata: {labels: {app: patient-portal}}
+    spec:
+      serviceAccountName: patient-portal
+      containers:
+      - name: portal
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "portal.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: idira}
+        - {name: IDIRA_AUTHN, value: jwt}
+        - {name: IDIRA_AUTHENTICATOR, value: swa-medcare-health}
+        - name: IDIRA_SECRETS_MANAGER_URL
+          valueFrom: {configMapKeyRef: {name: demo, key: secretsmanager-url}}
+        - {name: EHR_IDIRA_DB, value: data/medcare-week/portal}
+        - {name: PORTAL_IDIRA_VARIABLE, value: data/dynamic/medcare-week/portal-writer}
+        - {name: SWA_AGENT_BIN, value: /opt/swa/swa-agent}
+        - {name: SWA_AGENT_SOCKET, value: /tmp/swa-agent/public/api.sock}
+        - name: PORTAL_BUCKET
+          valueFrom: {configMapKeyRef: {name: demo, key: portal-bucket}}
+        # mTLS to telehealth with its X.509-SVID: the answer counts only if
+        # the server proves this SPIFFE ID.
+        - {name: TELEHEALTH_MTLS_URL, value: "https://telehealth.telehealth.svc.cluster.local:8443/visits"}
+        - {name: TELEHEALTH_SPIFFE_ID, value: "spiffe://medcare.health/cloud/ns/telehealth/sa/telehealth"}
+        ports: [{containerPort: 9100, name: status}]
+        # 256Mi, not 128Mi: the swa-agent child process counts against the
+        # limit, and 128Mi was OOMKilled after 16 minutes (2026-11-03).
+        resources: {limits: {memory: 256Mi}}
+        volumeMounts:
+        - {name: agent-socket, mountPath: /tmp/swa-agent, readOnly: true}
+        - {name: swa-bin, mountPath: /opt/swa, readOnly: true}
+      volumes:
+      - {name: agent-socket, hostPath: {path: /tmp/swa-agent, type: Directory}}
+      - {name: swa-bin, hostPath: {path: /opt/medcare-week/swa/bin, type: Directory}}

@@ -1,0 +1,89 @@
+# ---------------------------------------------------------------------------
+#  The prior-auth agent and its MCP server, with no stored credential. Applied
+#  by infra/host/agents-up.sh with AGENTS_CREDENTIAL_SOURCE=idira, which also
+#  DELETES their Monday Secrets (mcp-fhir, agent-aws).
+#
+#  mcp-server  a SPIFFE identity, exchanged for the FHIR gateway's client secret
+#  agent       a SPIFFE identity, exchanged for 15-minute AWS credentials that
+#              can invoke one Claude model
+#
+#  This removes their stored secrets. It does NOT make the agent act for a
+#  person: it still calls the MCP server directly, so whoever asks gets every
+#  tool. That is the Identity Broker's job, in step 8.
+# ---------------------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: mcp-server, namespace: agents}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: mcp-server}}
+  template:
+    metadata: {labels: {app: mcp-server}}
+    spec:
+      serviceAccountName: mcp-server
+      containers:
+      - name: mcp
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "mcp_server.py"]
+        env:
+        - name: MCP_KEY_SHA256
+          valueFrom: {configMapKeyRef: {name: agent, key: mcp-key-sha256}}
+        - {name: CREDENTIAL_SOURCE, value: idira}
+        - {name: IDIRA_AUTHN, value: jwt}
+        - {name: IDIRA_AUTHENTICATOR, value: swa-medcare-health}
+        - name: IDIRA_SECRETS_MANAGER_URL
+          valueFrom: {configMapKeyRef: {name: agent, key: secretsmanager-url}}
+        - {name: FHIR_IDIRA_VARIABLE, value: data/medcare-week/clinical/fhir-client-secret}
+        - {name: SWA_AGENT_BIN, value: /opt/swa/swa-agent}
+        - {name: SWA_AGENT_SOCKET, value: /tmp/swa-agent/public/api.sock}
+        ports: [{containerPort: 8080}, {containerPort: 8081}]
+        readinessProbe:
+          httpGet: {path: /mcp, port: 8080}
+          periodSeconds: 10
+        # 256Mi: the swa-agent child process counts against the limit.
+        resources: {limits: {memory: 256Mi}}
+        volumeMounts:
+        - {name: agent-socket, mountPath: /tmp/swa-agent, readOnly: true}
+        - {name: swa-bin, mountPath: /opt/swa, readOnly: true}
+      volumes:
+      - {name: agent-socket, hostPath: {path: /tmp/swa-agent, type: Directory}}
+      - {name: swa-bin, hostPath: {path: /opt/medcare-week/swa/bin, type: Directory}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: prior-auth-agent, namespace: agents}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: prior-auth-agent}}
+  template:
+    metadata: {labels: {app: prior-auth-agent}}
+    spec:
+      serviceAccountName: prior-auth-agent
+      containers:
+      - name: agent
+        image: docker.io/library/medcare-workload:dev
+        imagePullPolicy: Never
+        command: ["python", "agent.py"]
+        env:
+        - {name: CREDENTIAL_SOURCE, value: idira}
+        - {name: IDIRA_AUTHN, value: jwt}
+        - {name: IDIRA_AUTHENTICATOR, value: swa-medcare-health}
+        - name: IDIRA_SECRETS_MANAGER_URL
+          valueFrom: {configMapKeyRef: {name: agent, key: secretsmanager-url}}
+        - {name: AGENT_IDIRA_VARIABLE, value: data/dynamic/medcare-week/agent-bedrock}
+        - {name: SWA_AGENT_BIN, value: /opt/swa/swa-agent}
+        - {name: SWA_AGENT_SOCKET, value: /tmp/swa-agent/public/api.sock}
+        - {name: MCP_URL, value: "http://mcp-server.agents.svc.cluster.local:8080/mcp"}
+        - name: MODEL_ID
+          valueFrom: {configMapKeyRef: {name: agent, key: model-id}}
+        - {name: AWS_REGION, value: us-east-1}
+        ports: [{containerPort: 8080}]
+        # 256Mi: the swa-agent child process counts against the limit.
+        resources: {limits: {memory: 256Mi}}
+        volumeMounts:
+        - {name: agent-socket, mountPath: /tmp/swa-agent, readOnly: true}
+        - {name: swa-bin, mountPath: /opt/swa, readOnly: true}
+      volumes:
+      - {name: agent-socket, hostPath: {path: /tmp/swa-agent, type: Directory}}
+      - {name: swa-bin, hostPath: {path: /opt/medcare-week/swa/bin, type: Directory}}

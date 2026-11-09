@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------------------
+#  MedCare's "data centre": Docker on the Linux host, on its own network,
+#  apart from k3s ("the cloud"). Brought up by infra/host/datacentre-up.sh,
+#  which writes the .env this file reads (generated passwords, root-only).
+#
+#  ehr-postgres  the EHR database. Published on the host's private address,
+#                so the Privilege Cloud connector (CPM) and the k3s workloads
+#                reach it as 10.70.1.x:5432. Password authentication is
+#                enforced on every TCP connection, loopback included: the
+#                image's default trusts loopback, which would make a wrong
+#                password succeed and a rotation look broken.
+#  vault         HashiCorp Vault in dev mode, KV mount "medcare". In-memory by
+#                design, so it is re-seeded on every start. Bound to the host's
+#                loopback; Caddy fronts it for Secrets Hub once its DNS name
+#                exists.
+# ---------------------------------------------------------------------------
+name: datacentre
+
+networks:
+  datacentre:
+    name: datacentre
+
+volumes:
+  ehr-data:
+
+services:
+  ehr-postgres:
+    image: postgres:16.14
+    container_name: ehr-postgres
+    restart: unless-stopped
+    networks: [datacentre]
+    environment:
+      POSTGRES_DB: ehr
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    ports:
+      - "${HOST_PRIVATE_IP:?}:5432:5432"
+    volumes:
+      - ehr-data:/var/lib/postgresql/data
+      - ./ehr/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ehr"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  vault:
+    image: hashicorp/vault:2.1.2
+    container_name: vault
+    restart: unless-stopped
+    networks: [datacentre]
+    cap_add: [IPC_LOCK]
+    environment:
+      VAULT_DEV_ROOT_TOKEN_ID: ${VAULT_ROOT_TOKEN:?}
+      VAULT_DEV_LISTEN_ADDRESS: 0.0.0.0:8200
+    ports:
+      - "127.0.0.1:8200:8200"
+    mem_limit: 256m

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MedCare week control</title>
+<style>
+  :root { --bg:#f7f8fa; --panel:#fff; --text:#1c2430; --muted:#5b6675; --line:#dfe3ea;
+          --accent:#0b5cad; --ok:#1d7a46; --warn:#9a5b00; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#0f141b; --panel:#171e27; --text:#e6ebf2; --muted:#9aa6b5; --line:#2a3441;
+            --accent:#5aa2ef; --ok:#4cc38a; --warn:#e3a13b; --bad:#f07065; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font:15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:8px;
+            padding:16px; margin-bottom:16px; }
+  h2 { font-size: 15px; margin: 0 0 12px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--muted); font-weight:600; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button { font:inherit; padding:8px 14px; border-radius:6px; border:1px solid var(--line);
+           background:var(--panel); color:var(--text); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button.danger { color:var(--bad); }
+  button:disabled { opacity:.5; cursor:default; }
+  .state-running { color:var(--ok); } .state-stopped { color:var(--muted); }
+  .state-pending, .state-stopping, .state-IN_PROGRESS { color:var(--warn); }
+  .state-SUCCEEDED { color:var(--ok); } .state-FAILED { color:var(--bad); }
+  .note { color:var(--muted); font-size:13px; }
+  pre { white-space:pre-wrap; word-break:break-word; font-size:12px; color:var(--muted); margin:8px 0 0; }
+  label { display:flex; gap:6px; align-items:center; }
+</style>
+</head>
+<body>
+<main>
+  <h1>MedCare week</h1>
+  <p class="sub">Control page: start and stop the demo hosts.</p>
+
+  <section id="signin" hidden>
+    <h2>Sign in</h2>
+    <p class="note">Sign in with your Idira Identity account to use the controls.</p>
+    <button class="primary" id="signin-btn">Sign in</button>
+  </section>
+
+  <section id="unconfigured" hidden>
+    <h2>Sign-in is not configured yet</h2>
+    <p class="note">The buttons are published only once an Idira Identity OIDC app is set as
+      <code>identity_client_id</code>. Until then, operate the hosts from the
+      <a id="lambda-link" href="#">control function's Test tab</a> with an event such as
+      <code>{"action": "start"}</code>, <code>{"action": "stop"}</code>
+      or <code>{"action": "status"}</code>.</p>
+  </section>
+
+  <div id="app" hidden>
+    <section>
+      <h2>Hosts</h2>
+      <table><thead><tr><th>Host</th><th>State</th><th>Type</th><th>Public IP</th><th>Private IP</th></tr></thead>
+        <tbody id="hosts"><tr><td colspan="5" class="note">Loading…</td></tr></tbody></table>
+      <div class="row" style="margin-top:12px">
+        <button class="primary" data-action="start">Start</button>
+        <label><input type="checkbox" id="with-connector" checked> include the Windows connector (needed for scenario 3 only)</label>
+        <button data-action="stop">Stop</button>
+      </div>
+      <p class="note">If nobody presses Stop, the hosts stop themselves every night at 20:00 Chicago time, and after an idle hour.</p>
+    </section>
+
+
+    <section>
+      <h2>Last response</h2>
+      <pre id="out">–</pre>
+    </section>
+  </div>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+let cfg, auth;
+
+const b64url = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)))
+  .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const randomString = () => b64url(crypto.getRandomValues(new Uint8Array(32)));
+
+function store(key, value) { try { sessionStorage.setItem(key, value); } catch (_) {} }
+function load(key) { try { return sessionStorage.getItem(key); } catch (_) { return null; } }
+function forget(key) { try { sessionStorage.removeItem(key); } catch (_) {} }
+
+async function signIn() {
+  const verifier = randomString(), state = randomString();
+  store("pkce_verifier", verifier); store("pkce_state", state);
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  const url = new URL(auth.authorization_endpoint);
+  Object.entries({ response_type: "code", client_id: auth.client_id, redirect_uri: auth.redirect_uri,
+    scope: "openid profile", state, code_challenge: challenge, code_challenge_method: "S256" })
+    .forEach(([k, v]) => url.searchParams.set(k, v));
+  location.assign(url.toString());
+}
+
+async function finishSignIn(params) {
+  if (params.get("state") !== load("pkce_state")) throw new Error("sign-in state mismatch; try again");
+  const r = await fetch(cfg.api + "/auth/token", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: params.get("code"), code_verifier: load("pkce_verifier") }) });
+  const t = await r.json();
+  if (!r.ok || !t.id_token) throw new Error("token exchange failed: " + JSON.stringify(t));
+  store("id_token", t.id_token); forget("pkce_verifier"); forget("pkce_state");
+  history.replaceState(null, "", location.pathname);
+}
+
+async function api(method, path, body) {
+  const r = await fetch(cfg.api + path, { method,
+    headers: { "Authorization": "Bearer " + load("id_token"), "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  if (r.status === 401) { forget("id_token"); show("signin"); throw new Error("signed out: please sign in again"); }
+  const data = await r.json();
+  $("out").textContent = JSON.stringify(data, null, 2);
+  if (!r.ok) throw new Error(data.error || r.status);
+  return data;
+}
+
+function cell(text, cls) { const td = document.createElement("td"); td.textContent = text ?? "–"; if (cls) td.className = cls; return td; }
+
+async function refresh() {
+  const s = await api("GET", "/status");
+  const hosts = $("hosts"); hosts.replaceChildren();
+  const entries = Object.entries(s.hosts);
+  if (!entries.length) { const tr = document.createElement("tr"); tr.append(cell("No hosts. The environment is packed away; deploy it with make unpack.", "note")); tr.firstChild.colSpan = 5; hosts.append(tr); }
+  for (const [role, h] of entries) {
+    const tr = document.createElement("tr");
+    tr.append(cell(role), cell(h.state, "state-" + h.state), cell(h.type), cell(h.public_ip), cell(h.private_ip));
+    hosts.append(tr);
+  }
+}
+
+function show(id) { ["signin", "unconfigured", "app"].forEach((x) => $(x).hidden = x !== id); }
+
+async function main() {
+  cfg = await (await fetch("config.json", { cache: "no-store" })).json();
+  if (!cfg.signin_configured) { $("lambda-link").href = cfg.lambda_console_url; return show("unconfigured"); }
+  auth = await (await fetch(cfg.api + "/auth/config")).json();
+  const params = new URLSearchParams(location.search);
+  if (params.get("code")) await finishSignIn(params);
+  if (!load("id_token")) { $("signin-btn").onclick = signIn; return show("signin"); }
+  show("app");
+  document.querySelectorAll("button[data-action]").forEach((btn) => btn.onclick = async () => {
+    const action = btn.dataset.action;
+    btn.disabled = true;
+    try { await api("POST", "/" + action, action === "start" ? { connector: $("with-connector").checked } : {}); await refresh(); }
+    catch (e) { $("out").textContent = String(e); }
+    finally { btn.disabled = false; }
+  });
+  await refresh();
+  setInterval(() => refresh().catch(() => {}), 15000);
+}
+
+main().catch((e) => { $("out").textContent = String(e); show("app"); });
+</script>
+</body>
+</html>

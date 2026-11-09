@@ -1,0 +1,24 @@
+<powershell>
+# ---------------------------------------------------------------------------
+#  First boot only. Sets a random Administrator password and stores it in
+#  SSM Parameter Store, so the desktop can be opened in Fleet Manager with
+#  nothing on a laptop. The connector itself is installed later, through SSM.
+# ---------------------------------------------------------------------------
+$ErrorActionPreference = "Stop"
+Start-Transcript -Path "C:\ProgramData\medcare-week-bootstrap.log" -Append
+
+# 28 characters from letters and digits only: some Privilege Cloud and
+# connector forms reject punctuation, and the length carries the strength.
+$chars = [char[]](48..57 + 65..90 + 97..122)
+$bytes = New-Object byte[] 28
+[System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+$password = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
+
+net user Administrator $password | Out-Null
+
+Write-SSMParameter -Region "${region}" -Name "${parameter}" -Value $password `
+  -Type SecureString -Overwrite $true
+
+Remove-Variable password
+Stop-Transcript
+</powershell>

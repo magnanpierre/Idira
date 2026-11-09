@@ -1,0 +1,98 @@
+# ---------------------------------------------------------------------------
+#  MedCare's CI pipeline: a third-party CI/CD workload, running on GitHub's
+#  compute, not MedCare's. It builds the patient portal's release stamp and
+#  deploys it to the portal bucket.
+#
+#  Monday: AWS access comes from the "CI admin key" stored as repository
+#  secrets (CI_AWS_ACCESS_KEY_ID, CI_AWS_SECRET_ACCESS_KEY) -- usable by every
+#  workflow and every engineer with write access, and valid anywhere until
+#  someone rotates it. (In the demo the key can only write to the portal
+#  bucket: the story calls it an admin key; it is not one.)
+#
+#  Friday: no stored key. The workflow proves who it is with GitHub's own
+#  OIDC token to Idira Secrets Manager (authn-jwt/github-medcare-week: its
+#  identity is this workflow's name, data/medcare-week/ci/portal-deploy, and
+#  the token's repository claim must be this repository), and gets 15-minute
+#  AWS credentials from the issuer.
+#
+#  The switch is the repository variable CREDENTIAL_SOURCE (unset: static).
+# ---------------------------------------------------------------------------
+name: portal-deploy
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
+
+permissions:
+  contents: read
+  id-token: write   # Friday: GitHub's OIDC token for this run
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      CREDENTIAL_SOURCE: ${{ vars.CREDENTIAL_SOURCE || 'static' }}
+      PORTAL_BUCKET: ${{ vars.PORTAL_BUCKET }}
+      AWS_REGION: us-east-1
+    steps:
+      - name: Build the release stamp
+        run: |
+          mkdir -p dist
+          jq -n --arg sha "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg at "$(date -u +%FT%TZ)" \
+            '{component: "patient-portal", commit: $sha, run: $run, built_at: $at}' > dist/release.json
+          cat dist/release.json
+
+      - name: Deploy (Monday - the stored CI key)
+        if: env.CREDENTIAL_SOURCE == 'static'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.CI_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.CI_AWS_SECRET_ACCESS_KEY }}
+        run: |
+          echo "AWS key kind: ${AWS_ACCESS_KEY_ID:0:4} (AKIA: long-lived)"
+          aws s3 cp dist/release.json "s3://$PORTAL_BUCKET/deploys/$GITHUB_RUN_ID.json" --only-show-errors
+          # What the status page shows: only the key's first four characters.
+          jq --arg src "$CREDENTIAL_SOURCE" --arg kind "${AWS_ACCESS_KEY_ID:0:4}" --arg run "$GITHUB_RUN_ID" --arg at "$(date -u +%FT%TZ)" \
+            '. + {credential_source: $src, key_kind: $kind, run_id: $run, at: $at}' dist/release.json > dist/latest.json
+          aws s3 cp dist/latest.json "s3://$PORTAL_BUCKET/deploys/latest.json" --only-show-errors
+          echo "deployed run $GITHUB_RUN_ID to s3://$PORTAL_BUCKET/deploys/"
+
+      - name: Deploy (Friday - GitHub's OIDC token, 15-minute AWS credentials)
+        if: env.CREDENTIAL_SOURCE == 'idira'
+        env:
+          SECRETS_MANAGER: https://${{ vars.TENANT_SUBDOMAIN }}.secretsmgr.cyberark.cloud/api
+        run: |
+          set -euo pipefail
+          # 1. GitHub mints a token for THIS run, audience medcare-week.
+          JWT=$(curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=medcare-week" | jq -r .value)
+          echo "::add-mask::$JWT"
+          jq -R 'split(".")[1] | @base64d | fromjson | {workflow, repository, ref, exp}' <<<"$JWT" 2>/dev/null \
+            || python3 -c "import base64,json,sys;p=sys.argv[1].split('.')[1];print({k:json.loads(base64.urlsafe_b64decode(p+'=='))[k] for k in ('workflow','repository','ref')})" "$JWT"
+          # 2. Secrets Manager checks it against GitHub's public keys: identity =
+          #    the workflow name, repository enforced.
+          CODE=$(curl -sS -o /tmp/sm.b64 -w '%{http_code}' -X POST \
+            "$SECRETS_MANAGER/authn-jwt/github-medcare-week/conjur/authenticate" \
+            -H 'Accept-Encoding: base64' -H 'Content-Type: application/x-www-form-urlencoded' \
+            --data-urlencode "jwt=$JWT")
+          [ "$CODE" = 200 ] || { echo "::error::authenticate returned HTTP $CODE"; exit 1; }
+          echo "::add-mask::$(cat /tmp/sm.b64)"
+          echo "authenticated as host/data/medcare-week/ci/portal-deploy"
+          # 3. Minting: reading the dynamic secret creates the credentials.
+          curl -sSf -o /tmp/aws.json -H "Authorization: Token token=\"$(cat /tmp/sm.b64)\"" \
+            "$SECRETS_MANAGER/secrets/conjur/variable/data%2Fdynamic%2Fmedcare-week%2Fci-deployer"
+          for f in access_key_id secret_access_key session_token; do
+            echo "::add-mask::$(jq -r "(.data // .).$f" /tmp/aws.json)"
+          done
+          export AWS_ACCESS_KEY_ID=$(jq -r '(.data // .).access_key_id' /tmp/aws.json)
+          export AWS_SECRET_ACCESS_KEY=$(jq -r '(.data // .).secret_access_key' /tmp/aws.json)
+          export AWS_SESSION_TOKEN=$(jq -r '(.data // .).session_token' /tmp/aws.json)
+          rm -f /tmp/aws.json /tmp/sm.b64
+          echo "AWS key kind: ${AWS_ACCESS_KEY_ID:0:4} (ASIA: temporary)"
+          aws s3 cp dist/release.json "s3://$PORTAL_BUCKET/deploys/$GITHUB_RUN_ID.json" --only-show-errors
+          # What the status page shows: only the key's first four characters.
+          jq --arg src "$CREDENTIAL_SOURCE" --arg kind "${AWS_ACCESS_KEY_ID:0:4}" --arg run "$GITHUB_RUN_ID" --arg at "$(date -u +%FT%TZ)" \
+            '. + {credential_source: $src, key_kind: $kind, run_id: $run, at: $at}' dist/release.json > dist/latest.json
+          aws s3 cp dist/latest.json "s3://$PORTAL_BUCKET/deploys/latest.json" --only-show-errors
+          echo "deployed run $GITHUB_RUN_ID to s3://$PORTAL_BUCKET/deploys/"
