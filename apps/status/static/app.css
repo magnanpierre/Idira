@@ -227,7 +227,8 @@ details.ev pre.raw { max-height: 300px; overflow: auto; }
 .map .proof { font-size: 13px; fill: var(--brand-500); font-weight: 600; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
 
 /* The agent page: agent.js */
-a.toplink { font-size: 14px; color: var(--brand-500); }
+a.toplink { display: inline-block; padding: 7px 14px; font-size: 14px; font-weight: 600; color: #fff; background: var(--brand-500); border-radius: 5px; text-decoration: none; }
+a.toplink:hover { background: var(--brand-700); }
 a.button.small { display: inline-block; padding: 7px 11px; font-size: 13px; color: #fff; background: var(--brand-500); border-radius: 5px; text-decoration: none; margin-left: 6px; }
 button:disabled { opacity: .5; cursor: progress; }
 
