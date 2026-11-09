@@ -36,7 +36,7 @@ const ESTATE = [
   { id: 'telehealth', name: 'Telehealth', team: 'Cloud', runs: 'Kubernetes', awsKey: true,
     does: 'Runs video visits and records them in the EHR',
     starts: 'AWS key in a Kubernetes Secret', reach: 'its database password, in AWS Secrets Manager',
-    proves: 'a SPIFFE identity', gets: 'its pair of accounts, kept in AWS Secrets Manager by Secrets Hub', products: ['sm', 'swa', 'sh', 'pc'], expires: true },
+    proves: 'a SPIFFE identity', gets: 'its database account, kept in AWS Secrets Manager by Secrets Hub', products: ['sm', 'swa', 'sh', 'pc'], expires: true },
   { id: 'appointment-reminders', name: 'Appointment reminders', team: 'Cloud', runs: 'AWS Lambda', awsKey: false,
     does: 'Sends patients reminders of upcoming appointments',
     starts: 'FHIR secret in an environment variable', reach: 'the whole clinical API',
@@ -48,8 +48,8 @@ const ESTATE = [
   { id: 'prior-auth-agent', name: 'Prior-auth agent + MCP server', team: 'Engineering', runs: 'Kubernetes', awsKey: true,
     does: 'Answers clinical and scheduling questions, and books appointments',
     starts: 'AWS key, and one broad FHIR key', reach: 'the whole clinical API, for whoever asks',
-    proves: 'a SPIFFE identity', gets: 'the FHIR secret, and 15-minute AWS credentials', products: ['sm', 'swa'], expires: true,
-    gap: 'It still does not act for a person: that is the Identity Broker, not built yet.' },
+    proves: 'a SPIFFE identity', gets: 'the FHIR secret, and 15-minute AWS credentials', products: ['sm', 'swa', 'ib'], expires: true,
+    gap: 'On the agent page it acts for a signed-in person, through the Identity Broker. Its first scenario keeps one shared key, for comparison.' },
 ];
 
 const PRODUCTS = [
@@ -57,7 +57,7 @@ const PRODUCTS = [
   { id: 'swa', name: 'Secure Workload Access', does: 'gives Kubernetes workloads an identity' },
   { id: 'pc', name: 'Privilege Cloud', does: 'owns and rotates the EHR accounts' },
   { id: 'sh', name: 'Secrets Hub', does: 'keeps AWS Secrets Manager in step' },
-  { id: 'ib', name: 'Identity Broker', does: 'makes an agent act for one person', notBuilt: true },
+  { id: 'ib', name: 'Identity Broker', does: 'makes an agent act for one person' },
 ];
 
 function estateState(rows) {
@@ -103,7 +103,7 @@ const PROOF = { 'hl7-bridge': 'IAM role', 'pharmacy-sync': 'IAM role', 'claims-j
 const RIGHT = [
   { id: 'pc', name: 'Privilege Cloud', row: 0.2 }, { id: 'sm', name: 'Secrets Manager', row: 2.6, tall: true },
   { id: 'swa', name: 'Secure Workload Access', row: 4.9 }, { id: 'sh', name: 'Secrets Hub', row: 6 },
-  { id: 'kept', name: 'AWS Secrets Manager (kept)', row: 7.1 }, { id: 'ib', name: 'Identity Broker: not built yet', row: 8.2, notBuilt: true },
+  { id: 'kept', name: 'AWS Secrets Manager (kept)', row: 7.1 }, { id: 'ib', name: 'Identity Broker', row: 8.2 },
 ];
 
 function renderMap(list) {
