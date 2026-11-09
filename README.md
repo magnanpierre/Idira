@@ -63,6 +63,32 @@ presented on its own.
 
 **The full story, scenario by scenario:** [docs/SCENARIOS.md](docs/SCENARIOS.md).
 
+### The estate
+
+Nine workloads, each a different kind, so that each shows a different way a
+machine proves who it is.
+
+| Workload | What it does | Runs on | Before: its credential | With Idira: how it proves itself | What it gets |
+|---|---|---|---|---|---|
+| **HL7 bridge** | Moves lab results into the EHR | Docker, the "data centre" | `svc_hl7` password in a config file | Its own AWS role | Its own account pair, `ehr_hl7_a/b` |
+| **Pharmacy sync** | Syncs medication orders | Docker | A copy of the same `svc_hl7` file | Its own AWS role | Its own account pair, `ehr_pharm_a/b` |
+| **Claims job** | Nightly claims upload to the clearinghouse | Docker | Partner key in Vault, and pasted in a script | Its own AWS role | The key, from Secrets Manager |
+| **Imaging export** | Sends studies to a research bucket | Docker | IAM key, with a copy on a laptop | Its own AWS role | 15-minute AWS credentials |
+| **Patient portal** | Patient-facing app | Kubernetes | Kubernetes Secret and an IAM key | SPIFFE identity (SWA) | Database login and 15-minute AWS credentials |
+| **Telehealth** | Video visits | Kubernetes | Database password in AWS Secrets Manager, read with an IAM key | SPIFFE identity (SWA) | 15-minute AWS credentials. It still reads AWS Secrets Manager, kept in step by Secrets Hub |
+| **Appointment reminders** | Serverless reminders | AWS Lambda | Client secret in an environment variable | The function's execution role | The FHIR client secret, at runtime |
+| **CI pipeline** | Deploys the portal | GitHub Actions | IAM key as a repository secret | GitHub's token for that one run | 15-minute AWS credentials |
+| **AI agent and MCP server** | Answers clinical and scheduling questions | Kubernetes | One broad key | A person's token through the Identity Broker; the MCP server has a SPIFFE identity | Per-person, per-tool access |
+
+The "data centre" is an EC2 host standing in for one. Its four workloads share
+that host, so any container on it could assume any of their roles; on a real
+estate each would have its own machine.
+
+Supporting pieces, not counted in the nine: the EHR database, HAPI FHIR behind
+its gateway, HashiCorp Vault, a Git server standing in for a public host, a
+clearinghouse stand-in, and Lambda stand-ins for an attacker and a laptop. A
+separate reminders agent runs on its own as the autonomous AI example.
+
 ### What it proves, in one table
 
 | Measure | Monday (without) | Friday (with) |
