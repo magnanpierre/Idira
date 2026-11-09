@@ -60,6 +60,68 @@ const PRODUCTS = [
   { id: 'ib', name: 'Identity Broker', does: 'makes an agent act for one person' },
 ];
 
+// How each workload gets in on Idira, step by step. Keep this true to docs/ARCHITECTURE.md.
+const HOW = {
+  "hl7-bridge": [
+    "Signs an AWS request (GetCallerIdentity) with its own IAM role, medcare-week-hl7. Nothing secret is sent",
+    "Idira Secrets Manager (authn-iam) has AWS STS check the signature, and learns which role signed it",
+    "It maps that role to the workload's identity and returns a short-lived Secrets Manager token",
+    "Reads its two accounts from its own safe, kept in step by Privilege Cloud. If a login fails, it fetches again and uses the other account"
+  ],
+  "pharmacy-sync": [
+    "Signs an AWS request (GetCallerIdentity) with its own IAM role, medcare-week-pharmacy. Nothing secret is sent",
+    "Idira Secrets Manager (authn-iam) has AWS STS check the signature, and learns which role signed it",
+    "It maps that role to the workload's identity and returns a short-lived Secrets Manager token",
+    "Reads its two accounts from its own safe. If a login fails, it fetches again and uses the other account"
+  ],
+  "claims-job": [
+    "Signs an AWS request (GetCallerIdentity) with its own IAM role, medcare-week-claims. Nothing secret is sent",
+    "Idira Secrets Manager (authn-iam) has AWS STS check the signature, and learns which role signed it",
+    "It maps that role to the workload's identity and returns a short-lived Secrets Manager token",
+    "Reads the clearinghouse key. If the clearinghouse refuses it, it fetches the key again"
+  ],
+  "imaging-export": [
+    "Signs an AWS request (GetCallerIdentity) with its own IAM role, medcare-week-imaging. Nothing secret is sent",
+    "Idira Secrets Manager (authn-iam) has AWS STS check the signature, and learns which role signed it",
+    "It maps that role to the workload's identity and returns a short-lived Secrets Manager token",
+    "Asks for its AWS access: Idira assumes a writer role for it and returns credentials that expire in 15 minutes (ASIA)"
+  ],
+  "patient-portal": [
+    "The SWA agent on the node checks the pod and issues a SPIFFE identity, spiffe://medcare.health/cloud/ns/portal/sa/patient-portal, valid for 5 minutes",
+    "Idira Secrets Manager (authn-jwt) checks it against the trust domain's keys, and that this identity has a grant",
+    "It returns a short-lived Secrets Manager token for that workload",
+    "Reads its database login, and gets 15-minute AWS credentials for the documents bucket"
+  ],
+  "telehealth": [
+    "The SWA agent on the node checks the pod and issues a SPIFFE identity, spiffe://medcare.health/cloud/ns/telehealth/sa/telehealth, valid for 5 minutes",
+    "Idira Secrets Manager (authn-jwt) checks it against the trust domain's keys, and that this identity has a grant",
+    "It returns a short-lived Secrets Manager token for that workload",
+    "Gets 15-minute AWS credentials, and with them reads its database account from AWS Secrets Manager, which Secrets Hub keeps in step with Privilege Cloud"
+  ],
+  "appointment-reminders": [
+    "Signs an AWS request with the Lambda's own execution role. Nothing secret is sent",
+    "Idira Secrets Manager (authn-iam) has AWS STS check it, and maps the role to the function's identity",
+    "Returns a short-lived token, and the function reads the FHIR client secret when it runs"
+  ],
+  "ci-pipeline": [
+    "GitHub issues a token for this one run, naming the workflow, the repository and the branch",
+    "Idira Secrets Manager (authn-jwt) checks it against GitHub's published keys and requires this exact repository",
+    "Returns a short-lived token as the pipeline's identity",
+    "Asks for its AWS access: credentials that expire in 15 minutes (ASIA), used to deploy"
+  ],
+  "prior-auth-agent": [
+    "Each pod, the agent and the MCP server, gets its own SPIFFE identity from the SWA agent",
+    "Idira Secrets Manager (authn-jwt) checks each one and returns a short-lived token",
+    "The MCP server reads the FHIR secret. The agent gets 15-minute AWS credentials to call one model",
+    "On the agent page, a person signs in to the Identity Broker. The agent sends each tool call with that person's token, and the broker checks the policy before the tool runs"
+  ]
+};
+const HOW_OPEN = new Set();
+document.addEventListener('toggle', (e) => {
+  const d = e.target;
+  if (d.matches && d.matches('details.how')) { if (d.open) HOW_OPEN.add(d.dataset.id); else HOW_OPEN.delete(d.dataset.id); }
+}, true);
+
 function estateState(rows) {
   const byId = Object.fromEntries((rows || []).map((r) => [r.id, r]));
   return ESTATE.map((w) => ({ ...w, live: byId[w.id] || null, mode: rows ? (byId[w.id]?.mode || null) : 'today' }));
@@ -70,6 +132,7 @@ function card(w, live) {
   const facts = onIdira
     ? `<dl><dt>What it does</dt><dd>${esc(w.does)}</dd><dt>Proves who it is with</dt><dd>${esc(w.proves)}</dd><dt>Gets</dt><dd>${esc(w.gets)}</dd>
        <dt>Stored secret in use</dt><dd class="good-text"><b>none</b></dd></dl>
+       ${HOW[w.id] ? `<details class="how" data-id="${esc(w.id)}" ${HOW_OPEN.has(w.id) ? 'open' : ''}><summary>How it gets in</summary><ol>${HOW[w.id].map((x) => `<li>${esc(x)}</li>`).join('')}</ol></details>` : ''}
        ${w.gap ? `<p class="gap">${esc(w.gap)}</p>` : ''}`
     : `<dl><dt>What it does</dt><dd>${esc(w.does)}</dd><dt>Starts with</dt><dd>${esc(w.starts)}</dd><dt>If stolen, reaches</dt><dd class="bad-text">${esc(w.reach)}</dd></dl>`;
   const failing = r && (r.health === 'failing' || r.health === 'unreachable');
