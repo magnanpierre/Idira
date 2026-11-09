@@ -325,6 +325,32 @@ back in its environment.
 **Afterwards:** press **Stop** or run `make stop`, and `make mcp-close`. If you
 forget, the hosts stop themselves at 20:00 (America/Chicago by default).
 
+### Restarting after a stop
+
+Setup runs once. After that, stopping and starting loses nothing but sign-ins,
+and every workload stays on the path it was on.
+
+```bash
+make account          # signed in to the right AWS account?
+make start            # returns at once; the hosts take about 5 minutes
+make host-status      # repeat until everything shows as running
+make mcp-check        # 200 if /mcp is open, 404 if closed
+```
+
+Vault is in memory, and a boot unit restores its contents at each start. Then:
+
+1. Save the Vault store again in the Secrets Hub console, wait for the scan, and
+   run `make questions`. Its data is a snapshot, so it does not refresh itself.
+2. Run `make c5-seed` if the session is after the last seeded Thursday.
+3. Sign the demo's people in to the agent page again.
+
+The reminders agent wakes by itself every 45 minutes while the hosts are up.
+Run `make idira` or `make today` only to change the starting point.
+
+After `make pack` and `make unpack`, the hosts are new: repeat
+[One-time setup](#5-one-time-setup) from **The host** onward, with
+`make swa-register` included, and expect to re-create the rotation accounts.
+
 **What a reset never changes:** passwords owned by Privilege Cloud, the
 Secrets Hub stores and policy, the SWA trust domain and server, and the
 Identity Broker registration.
