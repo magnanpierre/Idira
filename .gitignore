@@ -21,7 +21,7 @@ __pycache__/
 # Lambda packages built by Terraform
 infra/terraform/**/.build/
 
-# Working notes for Claude Code sessions. Kept on the local machine only.
+# Working notes. Kept on the local machine only.
 CLAUDE.md
 docs/HANDOFF.md
 docs/PROGRESS.md
