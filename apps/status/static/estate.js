@@ -13,31 +13,31 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) =>
 const TEAMS = ['Infrastructure', 'Cloud', 'Engineering'];
 
 const ESTATE = [
-  { id: 'hl7-bridge', name: 'HL7 bridge', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
+  { id: 'hl7-bridge', name: 'HL7 bridge', does: 'Moves lab results from the labs into the EHR', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
     starts: 'svc_hl7 in a config file, shared with the pharmacy', reach: 'the EHR database, and rotating it breaks the pharmacy',
     proves: 'its own IAM role', gets: 'its own pair of accounts, from its own safe', products: ['sm', 'pc'] },
-  { id: 'pharmacy-sync', name: 'Pharmacy sync', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
+  { id: 'pharmacy-sync', name: 'Pharmacy sync', does: 'Keeps medication orders in step with the pharmacy', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
     starts: 'the same svc_hl7, in its own copy of the file', reach: 'the EHR database, as the same account as the HL7 bridge',
     proves: 'its own IAM role', gets: 'its own pair of accounts, from its own safe', products: ['sm', 'pc'] },
-  { id: 'claims-job', name: 'Claims job', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
+  { id: 'claims-job', name: 'Claims job', does: 'Submits insurance claims to the clearinghouse every night', team: 'Infrastructure', runs: 'Data centre', awsKey: false,
     starts: 'clearinghouse key pasted in a script, with a copy in Vault', reach: 'submitting claims as MedCare, from anywhere',
     proves: 'its own IAM role', gets: 'the key, set once in Secrets Manager', products: ['sm'] },
-  { id: 'imaging-export', name: 'Imaging export', team: 'Infrastructure', runs: 'Data centre', awsKey: true,
+  { id: 'imaging-export', name: 'Imaging export', does: 'Copies imaging studies to a research storage bucket', team: 'Infrastructure', runs: 'Data centre', awsKey: true,
     starts: 'AWS key in a file, also on a laptop', reach: 'the research bucket, from anywhere',
     proves: 'its own IAM role', gets: '15-minute AWS credentials', products: ['sm'], expires: true },
-  { id: 'patient-portal', name: 'Patient portal', team: 'Cloud', runs: 'Kubernetes', awsKey: true,
+  { id: 'patient-portal', name: 'Patient portal', does: 'Where patients see their records and documents', team: 'Cloud', runs: 'Kubernetes', awsKey: true,
     starts: 'database password and AWS key in Kubernetes Secrets', reach: 'its database account and the documents bucket',
     proves: 'a SPIFFE identity', gets: 'its credential, and 15-minute AWS credentials', products: ['sm', 'swa'], expires: true },
-  { id: 'telehealth', name: 'Telehealth', team: 'Cloud', runs: 'Kubernetes', awsKey: true,
+  { id: 'telehealth', name: 'Telehealth', does: 'Runs video visits and records them in the EHR', team: 'Cloud', runs: 'Kubernetes', awsKey: true,
     starts: 'AWS key in a Kubernetes Secret', reach: 'its database password, in AWS Secrets Manager',
     proves: 'a SPIFFE identity', gets: 'its pair of accounts, kept in AWS Secrets Manager by Secrets Hub', products: ['sm', 'swa', 'sh', 'pc'], expires: true },
-  { id: 'appointment-reminders', name: 'Appointment reminders', team: 'Cloud', runs: 'AWS Lambda', awsKey: false,
+  { id: 'appointment-reminders', name: 'Appointment reminders', does: 'Sends patients reminders of upcoming appointments', team: 'Cloud', runs: 'AWS Lambda', awsKey: false,
     starts: 'FHIR secret in an environment variable', reach: 'the whole clinical API',
     proves: 'its execution role', gets: 'the secret, at runtime', products: ['sm'] },
-  { id: 'ci-pipeline', name: 'Portal deploy pipeline', team: 'Engineering', runs: 'GitHub Actions', awsKey: true,
+  { id: 'ci-pipeline', name: 'Portal deploy pipeline', does: 'Builds and deploys new releases of the patient portal', team: 'Engineering', runs: 'GitHub Actions', awsKey: true,
     starts: 'AWS key as repository secrets, with no expiry', reach: 'the documents bucket, for anyone who can add a workflow',
     proves: "GitHub's token for that one run", gets: '15-minute AWS credentials', products: ['sm'], expires: true },
-  { id: 'prior-auth-agent', name: 'Prior-auth agent + MCP server', team: 'Engineering', runs: 'Kubernetes', awsKey: true,
+  { id: 'prior-auth-agent', name: 'Prior-auth agent + MCP server', does: 'Answers clinical and scheduling questions, and books appointments', team: 'Engineering', runs: 'Kubernetes', awsKey: true,
     starts: 'AWS key, and one broad FHIR key', reach: 'the whole clinical API, for whoever asks',
     proves: 'a SPIFFE identity', gets: 'the FHIR secret, and 15-minute AWS credentials', products: ['sm', 'swa'], expires: true,
     gap: 'It still does not act for a person: that is the Identity Broker, not built yet.' },
@@ -59,10 +59,10 @@ function estateState(rows) {
 function card(w, live) {
   const onIdira = w.mode === 'idira', r = w.live;
   const facts = onIdira
-    ? `<dl><dt>Proves who it is with</dt><dd>${esc(w.proves)}</dd><dt>Gets</dt><dd>${esc(w.gets)}</dd>
+    ? `<dl><dt>What it does</dt><dd>${esc(w.does)}</dd><dt>Proves who it is with</dt><dd>${esc(w.proves)}</dd><dt>Gets</dt><dd>${esc(w.gets)}</dd>
        <dt>Stored secret in use</dt><dd class="good-text"><b>none</b></dd></dl>
        ${w.gap ? `<p class="gap">${esc(w.gap)}</p>` : ''}`
-    : `<dl><dt>Starts with</dt><dd>${esc(w.starts)}</dd><dt>If stolen, reaches</dt><dd class="bad-text">${esc(w.reach)}</dd></dl>`;
+    : `<dl><dt>What it does</dt><dd>${esc(w.does)}</dd><dt>Starts with</dt><dd>${esc(w.starts)}</dd><dt>If stolen, reaches</dt><dd class="bad-text">${esc(w.reach)}</dd></dl>`;
   const failing = r && (r.health === 'failing' || r.health === 'unreachable');
   const counters = live && r && r.ok !== null
     ? `<span>${esc(r.ok)} ok · <b class="${r.failed ? 'bad-text' : ''}">${esc(r.failed)}</b> failed</span>` : '';
