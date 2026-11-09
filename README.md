@@ -342,7 +342,7 @@ back in its environment.
 **During the session:**
 
 - Open the pages under the control page's address: `/console/home` is the
-  landing page, `/console/today` the status page, `/console/agent` the agent
+  landing page, `/console/today` a static picture of the estate before Idira, `/console/` the live status page after you sign in, `/console/agent` the agent
   console and `/console/rotation` the rotation view. Each is labelled as a demo
   component. The Idira half is shown in Idira's own consoles.
 - Each step is a `make` target; `make help` lists them.
