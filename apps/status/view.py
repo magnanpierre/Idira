@@ -199,7 +199,8 @@ def _discover(e):
     stores = ", ".join(f"{s['secrets']} in {s['kind']}" for s in d["stores"])
     listed = [x for s in d["stores"] for x in s["secrets_list"]]
     unowned = [x["name"] for x in listed if not x.get("owner")]
-    unscanned = [s["name"] for s in d["stores"] if s["kind"] != "Privilege Cloud" and not s.get("last_scan")]
+    # Secrets in the inventory came from a scan that worked, even if the latest one failed.
+    unscanned = [s["name"] for s in d["stores"] if s["kind"] != "Privilege Cloud" and not s.get("last_scan") and not s["secrets"]]
     gaps = []
     if unowned:
         gaps.append(f"{len(unowned)} with no owner: {', '.join(unowned[:3])}")
