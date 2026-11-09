@@ -240,3 +240,23 @@ button.stop:hover { background: var(--critical-bg); }
 .demo b { font-size: 20px; color: var(--ink); }
 .demo-kind { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
 .demo-go { margin-top: auto; padding-top: 6px; font-weight: 600; color: var(--brand-500); }
+
+/* How each machine proves who it is */
+.auths .auth { margin-top: 16px; }
+.auths .auth-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 15px; }
+.auths .auth-head code { font: 12px var(--mono); color: var(--ink-3); }
+.auths .auth-head span { color: var(--ink-3); font-size: 13.5px; }
+.auths .chain { list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 22px; }
+.auths .chain li { position: relative; border: 1px solid var(--brand-100); border-top: 3px solid var(--ink-3); border-radius: 6px; padding: 8px 10px 22px; font-size: 13px; line-height: 1.35; background: #fff; }
+.auths .chain li.idira { border-top-color: var(--brand-500); background: #F5FAFF; }
+.auths .chain li.aws, .auths .chain li.other { border-top-color: var(--ink-2); }
+.auths .chain li b { display: block; font-size: 14px; margin-bottom: 2px; }
+.auths .chain li span { color: var(--ink-2); }
+.auths .chain li i { position: absolute; left: 10px; bottom: 5px; font: normal 11px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); }
+.auths .chain li.idira i { color: var(--brand-500); }
+.auths .chain li + li::before { content: "\2192"; position: absolute; left: -18px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-size: 16px; }
+@media (max-width: 760px) {
+  .auths .chain { grid-template-columns: 1fr; gap: 18px; }
+  .auths .chain li + li::before { content: "\2193"; left: 50%; top: -17px; transform: translateX(-50%); }
+}
+

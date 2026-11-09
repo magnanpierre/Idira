@@ -169,6 +169,39 @@ const RIGHT = [
   { id: 'kept', name: 'AWS Secrets Manager (kept)', row: 7.1 }, { id: 'ib', name: 'Identity Broker', row: 8.2 },
 ];
 
+// The four ways a workload proves who it is, each as one chain. kind: who runs that step.
+const AUTHS = [
+  { name: 'AWS role', authn: 'authn-iam', who: 'HL7 bridge, pharmacy sync, claims job, imaging export, appointment reminders', chain: [
+    ['Workload', 'Signs a GetCallerIdentity request with its own IAM role', 'demo'],
+    ['AWS STS', 'Confirms which role signed it', 'aws'],
+    ['Secrets Manager', 'Maps the role to the workload, returns a short-lived token', 'idira'],
+    ['Its secret', 'Or 15-minute AWS credentials, minted for it', 'idira'] ] },
+  { name: 'SPIFFE, from Secure Workload Access', authn: 'authn-jwt', who: 'Patient portal, telehealth, the agent and MCP server', chain: [
+    ['Pod', 'Asks the SWA agent on its node', 'demo'],
+    ['Secure Workload Access', 'Checks the pod, issues a 5-minute SPIFFE identity', 'idira'],
+    ['Secrets Manager', 'Checks it against the trust domain and its grant', 'idira'],
+    ['Its secret', 'And 15-minute AWS credentials', 'idira'] ] },
+  { name: "GitHub's token for the run", authn: 'authn-jwt', who: 'Portal deploy pipeline', chain: [
+    ['Workflow run', 'Asks GitHub for a token for this run', 'demo'],
+    ['GitHub', 'Issues it, naming the workflow, repository and branch', 'other'],
+    ['Secrets Manager', "Checks GitHub's keys, requires this exact repository", 'idira'],
+    ['15-minute AWS credentials', 'Used to deploy', 'idira'] ] },
+  { name: 'A person, through the Identity Broker', authn: 'OAuth sign-in', who: 'The agent, on the agent page', chain: [
+    ['Person', 'Signs in, in their own browser profile', 'demo'],
+    ['Identity Broker', "Issues the agent that person's token", 'idira'],
+    ['Identity Broker', 'Checks the policy for this person and this tool', 'idira'],
+    ['MCP server', 'Runs only the calls the policy allows', 'demo'] ] },
+];
+const KIND = { demo: 'MedCare demo', idira: 'Idira', aws: 'AWS', other: 'GitHub' };
+
+function renderAuths() {
+  return `<section class="panel auths"><h2>How each machine proves who it is</h2>
+    <p class="sub">Four kinds of proof, and none is a stored secret. Each row reads left to right.</p>
+    ${AUTHS.map((a) => `<div class="auth"><div class="auth-head"><b>${esc(a.name)}</b> <code>${esc(a.authn)}</code><span>${esc(a.who)}</span></div>
+      <ol class="chain">${a.chain.map(([t, d, k]) => `<li class="${k}"><b>${esc(t)}</b><span>${esc(d)}</span><i>${KIND[k]}</i></li>`).join('')}</ol></div>`).join('')}
+  </section>`;
+}
+
 function renderMap(list) {
   const rowH = 52, top = 34, H = top * 2 + rowH * 8 + 30, W = 1240;
   const y = (row) => top + 15 + row * rowH;
@@ -240,6 +273,7 @@ function renderEstate(el, rows) {
       </div>
     </section>
     ${renderMap(list)}
+    ${on ? renderAuths() : ''}
     <section class="lanes">${TEAMS.map((t) => `<div class="lane"><h2>${esc(t)}</h2>
       ${list.filter((w) => w.team === t).map((w) => card(w, live)).join('')}</div>`).join('')}</section>
     <section class="panel"><h2>Idira <span class="live">${on ? 'what each workload now relies on' : 'nothing at MedCare relies on it yet'}</span></h2>
